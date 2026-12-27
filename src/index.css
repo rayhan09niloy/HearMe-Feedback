@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-bangla: "Noto Sans Bengali", "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: #f9f9fa;
+  --color-surface: #ffffff;
+  --color-ink: #1a1019;
+  --color-muted: #5b5560;
+  --color-subtle: #756e7a;
+  --color-hairline: #e4e1e6;
+  --color-accent: #1a1019;
+}
+
+:root {
+  color-scheme: light;
+  background-color: #f9f9fa;
+  color: #1a1019;
+  font-family: var(--font-sans);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: #f9f9fa;
+}
+
+.lang-en {
+  font-family: var(--font-sans);
+}
+
+.lang-bn {
+  font-family: var(--font-bangla);
+  line-height: 1.62;
+}
+
+.lang-bn .font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Smooth directional step transitions (compositor-only) */
+@keyframes stepEnterForward {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes stepEnterBackward {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -22px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes softPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes emojiPop {
+  0% {
+    transform: scale(0.86) translate3d(0, 2px, 0);
+  }
+  55% {
+    transform: scale(1.28) translate3d(0, -4px, 0);
+  }
+  100% {
+    transform: scale(1.18) translate3d(0, -2px, 0);
+  }
+}
+
+@keyframes checkDraw {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ringExpand {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-step-forward {
+  animation: stepEnterForward 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-step-backward {
+  animation: stepEnterBackward 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-soft-pop {
+  animation: softPop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-emoji-pop {
+  animation: emojiPop 340ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.animate-check-draw {
+  animation: checkDraw 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-ring-expand {
+  animation: ringExpand 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Luminous bottom-right aura shift (compositor-only) */
+.aura-layer {
+  transition: transform 1100ms cubic-bezier(0.16, 1, 0.3, 1), opacity 800ms ease;
+  will-change: transform, opacity;
+}
+
+/* Subtle custom scrollbar inside fixed-height textarea */
+.prompt-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d4ced7 transparent;
+}
+
+.prompt-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.prompt-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.prompt-scroll::-webkit-scrollbar-thumb {
+  background-color: #d4ced7;
+  border-radius: 9999px;
+}
+
+.prompt-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #b4acb8;
+}
+
+/* Accessible clean focus ring */
+.focus-ring:focus-visible {
+  outline: 2px solid #1a1019;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-step-forward,
+  .animate-step-backward,
+  .animate-soft-pop,
+  .animate-emoji-pop,
+  .animate-check-draw,
+  .animate-ring-expand {
+    animation: none !important;
+  }
+
+  .aura-layer {
+    transition: none !important;
+  }
+}
