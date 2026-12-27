@@ -26,28 +26,65 @@ export interface DriveUploadResult {
   delivered: boolean;
   destination: 'google-drive-webhook' | 'local-reserved';
   fileRef?: string;
+  error?: string;
+}
+
+export function getDriveConfigStatus() {
+  const rawUrl = process.env.GOOGLE_DRIVE_WEBHOOK_URL?.trim() ?? '';
+  const hasSecret = Boolean(process.env.GOOGLE_DRIVE_WEBHOOK_SECRET?.trim());
+
+  let urlFormatValid = false;
+  let isAppsScript = false;
+  let isExecUrl = false;
+  let warning: string | null = null;
+
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      urlFormatValid = parsed.protocol === 'https:';
+      isAppsScript = parsed.hostname === 'script.google.com';
+      isExecUrl = !isAppsScript || parsed.pathname.endsWith('/exec');
+
+      if (!urlFormatValid) {
+        warning = 'GOOGLE_DRIVE_WEBHOOK_URL must start with https://';
+      } else if (isAppsScript && parsed.pathname.endsWith('/dev')) {
+        warning = 'You pasted the /dev test URL. Deploy as a Web App and use the /exec URL instead.';
+      } else if (isAppsScript && !parsed.pathname.endsWith('/exec')) {
+        warning = 'Google Apps Script URL should end with /exec (not /edit).';
+      }
+    } catch {
+      warning = 'GOOGLE_DRIVE_WEBHOOK_URL is not a valid URL.';
+    }
+  }
+
+  return {
+    driveConfigured: Boolean(rawUrl),
+    hasSecret,
+    urlFormatValid,
+    isAppsScript,
+    isExecUrl,
+    warning,
+  };
 }
 
 /**
  * Reserved Google Drive integration adapter.
  *
- * No visitor sign-in is required on the client. Once you add your server-side
- * Google Drive credentials to the environment (.env), uploaded photos (original
- * uncompressed JPG, JPEG, PNG, or WebP up to 10 MB) and submission metadata
- * are forwarded directly to your Google Drive from here.
- *
- * Supported env vars (see .env.example):
- *   - Option A (quickest): GOOGLE_DRIVE_WEBHOOK_URL (+ optional GOOGLE_DRIVE_WEBHOOK_SECRET)
- *     A Google Apps Script Web App deployed under your Google account that decodes
- *     `photo.base64` with `Utilities.base64Decode()` and calls
- *     `DriveApp.getFolderById(FOLDER_ID).createFile(blob)`.
- *   - Option B (Direct Drive API v3): GOOGLE_DRIVE_FOLDER_ID + GOOGLE_SERVICE_ACCOUNT_JSON_BASE64
- *     Reserved slot below for direct service-account multipart uploads.
+ * Important Google Apps Script notes:
+ * 1. Apps Script `doPost(e)` CANNOT read custom HTTP headers like `X-Webhook-Secret`.
+ *    Because of that, this adapter sends `secret` inside the JSON body (so
+ *    `JSON.parse(e.postData.contents).secret` works natively) AND still sets
+ *    the `X-Webhook-Secret` header for non-Apps-Script webhooks.
+ * 2. Apps Script often returns HTTP 200 with an HTML sign-in or error page when
+ *    deployment access isn't set to "Anyone" or the script throws. We explicitly
+ *    reject HTML responses and `{ ok: false }` / `{ error: ... }` payloads so
+ *    failures are never silently marked as delivered.
  */
 export async function forwardToGoogleDrive(
   payload: FeedbackDrivePayload
 ): Promise<DriveUploadResult> {
   const webhookUrl = process.env.GOOGLE_DRIVE_WEBHOOK_URL?.trim();
+  const webhookSecret = process.env.GOOGLE_DRIVE_WEBHOOK_SECRET?.trim() ?? '';
 
   if (webhookUrl) {
     let parsedUrl: URL;
@@ -62,18 +99,18 @@ export async function forwardToGoogleDrive(
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15_000);
+    const timeout = setTimeout(() => controller.abort(), 45_000);
 
     try {
       const response = await fetch(parsedUrl.toString(), {
         method: 'POST',
+        redirect: 'follow',
         headers: {
-          'Content-Type': 'application/json',
-          ...(process.env.GOOGLE_DRIVE_WEBHOOK_SECRET
-            ? { 'X-Webhook-Secret': process.env.GOOGLE_DRIVE_WEBHOOK_SECRET }
-            : {}),
+          'Content-Type': 'text/plain;charset=utf-8',
+          ...(webhookSecret ? { 'X-Webhook-Secret': webhookSecret } : {}),
         },
         body: JSON.stringify({
+          ...(webhookSecret ? { secret: webhookSecret } : {}),
           id: payload.id,
           submittedAt: payload.submittedAt,
           language: payload.language,
@@ -96,16 +133,55 @@ export async function forwardToGoogleDrive(
         signal: controller.signal,
       });
 
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      const rawText = await response.text();
+
       if (!response.ok) {
         throw new Error(`Drive webhook responded with HTTP ${response.status}`);
       }
 
+      // Detect Google Sign-In HTML or Apps Script unhandled exception HTML pages
+      const looksLikeHtml =
+        contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/i.test(rawText);
+
+      if (looksLikeHtml) {
+        if (/accounts\.google\.com/i.test(response.url) || /Sign in|ServiceLogin/i.test(rawText)) {
+          throw new Error(
+            'Apps Script redirected to Google Sign-In. Deploy the Web App with "Who has access: Anyone" and redeploy a new version.'
+          );
+        }
+        throw new Error(
+          'Apps Script returned an HTML error page instead of JSON. Check Executions in Apps Script for the exact error.'
+        );
+      }
+
       let fileRef: string | undefined;
-      try {
-        const json = (await response.json()) as { fileId?: string; id?: string };
-        fileRef = json.fileId ?? json.id;
-      } catch {
-        // Webhook may return plain text "OK"
+      if (rawText.trim()) {
+        try {
+          const json = JSON.parse(rawText) as {
+            ok?: boolean;
+            success?: boolean;
+            status?: string;
+            error?: string;
+            message?: string;
+            fileId?: string;
+            id?: string;
+          };
+
+          if (json.ok === false || json.success === false || json.status === 'error') {
+            throw new Error(
+              `Apps Script rejected submission: ${json.error || json.message || 'unknown error'}`
+            );
+          }
+
+          fileRef = json.fileId ?? json.id;
+        } catch (parseErr) {
+          // Only rethrow if it was our explicit rejection error above
+          if (parseErr instanceof Error && parseErr.message.startsWith('Apps Script rejected')) {
+            throw parseErr;
+          }
+          // Otherwise plain text response like "OK" or "Success" is allowed
+        }
       }
 
       return {
@@ -117,14 +193,6 @@ export async function forwardToGoogleDrive(
       clearTimeout(timeout);
     }
   }
-
-  // Option B — Reserved slot for direct Google Drive API v3 Service Account upload:
-  // const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID?.trim();
-  // const serviceAccountB64 = process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64?.trim();
-  // if (folderId && serviceAccountB64) {
-  //   // Parse JSON credentials, exchange signed JWT for Drive access token,
-  //   // and POST multipart upload to https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart
-  // }
 
   return {
     delivered: false,
