@@ -3,6 +3,7 @@
 HearMe Feedback is a bilingual, consent-aware feedback form built with React and Express. It gives clients and collaborators a calm, one-minute experience for sharing their name, organization, recommendation rating, written feedback, and an optional photo.
 
 The interface is available in English and Bangla, and each submission can be kept private or attributed publicly according to the contributor's consent choices.
+
 <img width="1916" height="921" alt="image" src="https://github.com/user-attachments/assets/99041996-ddc3-485d-9d59-8c5f37991fe1" />
 
 ## Why It Exists
