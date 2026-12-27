@@ -7,6 +7,7 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
   forwardToGoogleDrive,
+  getDriveConfigStatus,
   type AllowedImageMime,
   type DriveUploadResult,
   type FeedbackDrivePayload,
@@ -145,7 +146,7 @@ async function startServer() {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
-      driveConfigured: Boolean(process.env.GOOGLE_DRIVE_WEBHOOK_URL?.trim()),
+      ...getDriveConfigStatus(),
     });
   });
 
@@ -283,11 +284,20 @@ async function startServer() {
 
       try {
         driveResult = await forwardToGoogleDrive(payload);
+        if (driveResult.delivered) {
+          console.log('Google Drive webhook delivered:', payload.id);
+        }
       } catch (driveError) {
-        console.error('Google Drive forwarding deferred:', driveError instanceof Error ? driveError.message : driveError);
+        const message = driveError instanceof Error ? driveError.message : String(driveError);
+        console.error('Google Drive forwarding deferred:', message);
+        driveResult = {
+          delivered: false,
+          destination: 'local-reserved',
+          error: message,
+        };
       }
 
-      // Persist backup locally if Drive is not linked or forwarding deferred.
+      // Persist backup locally if Drive is not linked or forwarding failed.
       if (!driveResult.delivered) {
         await persistSubmissionLocally(payload, driveResult);
       }
